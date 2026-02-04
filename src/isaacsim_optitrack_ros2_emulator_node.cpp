@@ -31,7 +31,7 @@ SOFTWARE.
 #include <vector>
 #include <string>
 
-struct UAVState
+struct State
 {
     // Poses in inertial frame, velocities in inertial frame, angular rates in body frame (inertial: ENU, body: FLU)
     geometry_msgs::msg::PoseStamped pose_inertial;
@@ -54,7 +54,7 @@ public:
         this->get_parameter("frequency", freq);
 
         size_t N = bodies_.size();
-        uav_states_.resize(N);
+        states_.resize(N);
         
         // Create subscriptions for pose and twist and publishers for emulating mocap
         auto qos_isaac = rclcpp::SensorDataQoS(); // quality of service in the IsaacSim subscribers
@@ -67,7 +67,7 @@ public:
             pose_inertial_subs_.push_back(this->create_subscription<geometry_msgs::msg::PoseStamped>(
                 pose_inertial_topic, qos_isaac,
                 [this, i](geometry_msgs::msg::PoseStamped::SharedPtr msg) {
-                    uav_states_[i].pose_inertial = *msg;
+                    states_[i].pose_inertial = *msg;
                 }));
 
             // Twist from IsaacSim in ENU frame
@@ -75,7 +75,7 @@ public:
             twist_inertial_subs_.push_back(this->create_subscription<geometry_msgs::msg::TwistStamped>(
                 twist_inertial_topic, qos_isaac,
                 [this, i](geometry_msgs::msg::TwistStamped::SharedPtr msg) {
-                    uav_states_[i].twist_inertial = *msg;
+                    states_[i].twist_inertial = *msg;
                 }));
                
                 // Twist from IsaacSim in FLU frame
@@ -83,7 +83,7 @@ public:
             twist_body_subs_.push_back(this->create_subscription<geometry_msgs::msg::TwistStamped>(
                 twist_body_topic, qos_isaac,
                 [this, i](geometry_msgs::msg::TwistStamped::SharedPtr msg) {
-                    uav_states_[i].twist_body = *msg;
+                    states_[i].twist_body = *msg;
                 }));
                
             // Mocap publisher
@@ -103,7 +103,7 @@ public:
 
 private:
     std::vector<std::string> bodies_;
-    std::vector<UAVState> uav_states_;
+    std::vector<State> states_;
     std::vector<rclcpp::Publisher<fsc_autopilot_ros2_msgs::msg::Mocap>::SharedPtr> mocap_pubs_;
     std::vector<rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr> pose_inertial_subs_;
     std::vector<rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr> twist_inertial_subs_;
@@ -114,11 +114,11 @@ private:
     {
         for (size_t i = 0; i < bodies_.size(); ++i) {
             fsc_autopilot_ros2_msgs::msg::Mocap mocap_msg;
-            mocap_msg.header.stamp = uav_states_[i].pose_inertial.header.stamp;
+            mocap_msg.header.stamp = states_[i].pose_inertial.header.stamp;
             mocap_msg.header.frame_id = "map";
-            mocap_msg.pose = uav_states_[i].pose_inertial.pose;
-            mocap_msg.twist.linear = uav_states_[i].twist_inertial.twist.linear;
-            mocap_msg.twist.angular = uav_states_[i].twist_body.twist.angular; // angular rates are in body frame
+            mocap_msg.pose = states_[i].pose_inertial.pose;
+            mocap_msg.twist.linear = states_[i].twist_inertial.twist.linear;
+            mocap_msg.twist.angular = states_[i].twist_body.twist.angular; // angular rates are in body frame
             mocap_pubs_[i]->publish(mocap_msg);
         }
     };
