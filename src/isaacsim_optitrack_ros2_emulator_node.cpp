@@ -78,7 +78,7 @@ public:
                     uav_states_[i].twist_inertial = *msg;
                 }));
                
-                // Twist from IsaacSim in FLU frame
+            // Twist from IsaacSim in FLU frame
             auto twist_body_topic = "/" + u + "/state/twist";
             twist_body_subs_.push_back(this->create_subscription<geometry_msgs::msg::TwistStamped>(
                 twist_body_topic, qos_isaac,
