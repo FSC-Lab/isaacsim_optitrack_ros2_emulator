@@ -55,6 +55,7 @@ public:
 
         size_t N = bodies_.size();
         states_.resize(N);
+        seen_.assign(N, false);
         
         // Create subscriptions for pose and twist and publishers for emulating mocap
         auto qos_isaac = rclcpp::SensorDataQoS(); // quality of service in the IsaacSim subscribers
@@ -68,6 +69,7 @@ public:
                 pose_inertial_topic, qos_isaac,
                 [this, i](geometry_msgs::msg::PoseStamped::SharedPtr msg) {
                     states_[i].pose_inertial = *msg;
+                    seen_[i] = true;
                 }));
 
             // Twist from IsaacSim in ENU frame
@@ -104,6 +106,10 @@ public:
 private:
     std::vector<std::string> bodies_;
     std::vector<State> states_;
+    // A body that has never reported a pose is NOT emulated: publishing the
+    // zero-initialised state would put a phantom rigid body at the origin
+    // (e.g. obj_0 listed for a run whose simulator spawned no marker).
+    std::vector<bool> seen_;
     std::vector<rclcpp::Publisher<fsc_autopilot_ros2_msgs::msg::Mocap>::SharedPtr> mocap_pubs_;
     std::vector<rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr> pose_inertial_subs_;
     std::vector<rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr> twist_inertial_subs_;
@@ -113,6 +119,7 @@ private:
     void publishMocap()
     {
         for (size_t i = 0; i < bodies_.size(); ++i) {
+            if (!seen_[i]) {continue;}
             fsc_autopilot_ros2_msgs::msg::Mocap mocap_msg;
             mocap_msg.header.stamp = states_[i].pose_inertial.header.stamp;
             mocap_msg.header.frame_id = "map";
