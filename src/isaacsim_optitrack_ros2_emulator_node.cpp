@@ -26,6 +26,7 @@ SOFTWARE.
 
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/twist_stamped.hpp>
+#include <random>
 #include <fsc_autopilot_ros2_msgs/msg/mocap.hpp>
 
 #include <vector>
@@ -52,6 +53,24 @@ public:
         this->declare_parameter<double>("frequency", 60.0);
         double freq;
         this->get_parameter("frequency", freq);
+        // MEASUREMENT NOISE (2026-09-26, sim-to-real mirror): zero-mean Gaussian
+        // added to the published position and linear velocity at every publish,
+        // independent per sample. 0 = the exact PhysX state (the default, every
+        // earlier campaign). The real OptiTrack feed carried ~2.4 cm/s of
+        // velocity noise in hover (fsc_PegasusSimulator
+        // docs/docs_aerial_manipulator/sim2real_tuning_20260926).
+        this->declare_parameter<double>("position_noise_std", 0.0);
+        this->declare_parameter<double>("velocity_noise_std", 0.0);
+        this->declare_parameter<int>("noise_seed", 0);
+        this->get_parameter("position_noise_std", pos_noise_);
+        this->get_parameter("velocity_noise_std", vel_noise_);
+        int seed = 0;
+        this->get_parameter("noise_seed", seed);
+        rng_.seed(static_cast<unsigned>(seed));
+        if (pos_noise_ > 0.0 || vel_noise_ > 0.0) {
+            RCLCPP_WARN(this->get_logger(), "Mocap NOISE active: position %.4f m, velocity %.4f m/s (1 sigma, per sample, seed %d)",
+                        pos_noise_, vel_noise_, seed);
+        }
 
         size_t N = bodies_.size();
         states_.resize(N);
@@ -115,6 +134,10 @@ private:
     std::vector<rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr> twist_inertial_subs_;
     std::vector<rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr> twist_body_subs_;
     rclcpp::TimerBase::SharedPtr timer_;
+    double pos_noise_{0.0};
+    double vel_noise_{0.0};
+    std::mt19937 rng_{0};
+    std::normal_distribution<double> gauss_{0.0, 1.0};
 
     void publishMocap()
     {
@@ -125,6 +148,16 @@ private:
             mocap_msg.header.frame_id = "map";
             mocap_msg.pose = states_[i].pose_inertial.pose;
             mocap_msg.twist.linear = states_[i].twist_inertial.twist.linear;
+            if (pos_noise_ > 0.0) {
+                mocap_msg.pose.position.x += pos_noise_ * gauss_(rng_);
+                mocap_msg.pose.position.y += pos_noise_ * gauss_(rng_);
+                mocap_msg.pose.position.z += pos_noise_ * gauss_(rng_);
+            }
+            if (vel_noise_ > 0.0) {
+                mocap_msg.twist.linear.x += vel_noise_ * gauss_(rng_);
+                mocap_msg.twist.linear.y += vel_noise_ * gauss_(rng_);
+                mocap_msg.twist.linear.z += vel_noise_ * gauss_(rng_);
+            }
             mocap_msg.twist.angular = states_[i].twist_body.twist.angular; // angular rates are in body frame
             mocap_pubs_[i]->publish(mocap_msg);
         }

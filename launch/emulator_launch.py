@@ -17,12 +17,20 @@ def launch_setup(context, *args, **kwargs):
     param_file = os.path.join(package_dir, 'config', 'params.yaml')
 
     # Node definition
+    # Optional overrides of the params.yaml values (empty = keep the file's):
+    # frequency [Hz], position/velocity noise [m, m/s, 1 sigma], seed.
+    overrides = {}
+    for key, cast in (("frequency", float), ("position_noise_std", float),
+                      ("velocity_noise_std", float), ("noise_seed", int)):
+        v = LaunchConfiguration(key).perform(context).strip()
+        if v:
+            overrides[key] = cast(v)
     node = Node(
         package="isaacsim_optitrack_ros2_emulator",
         executable="isaacsim_optitrack_ros2_emulator_node",
         name="isaacsim_mocap_emulator",
         output="screen",
-        parameters=[{"body_list": bodies}, param_file],
+        parameters=[{"body_list": bodies}, param_file, overrides],
     )
 
     return [node]
@@ -34,5 +42,9 @@ def generate_launch_description():
             default_value="uav_0",
             description="Space-separated list of body names (e.g. 'uav_0 uav_1 uav_2')"
         ),
+        DeclareLaunchArgument("frequency", default_value="", description="publish rate override [Hz]"),
+        DeclareLaunchArgument("position_noise_std", default_value="", description="Gaussian position noise, 1 sigma [m]"),
+        DeclareLaunchArgument("velocity_noise_std", default_value="", description="Gaussian velocity noise, 1 sigma [m/s]"),
+        DeclareLaunchArgument("noise_seed", default_value="", description="noise seed"),
         OpaqueFunction(function=launch_setup),
     ])
