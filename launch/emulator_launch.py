@@ -4,6 +4,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from ament_index_python.packages import get_package_share_directory
 import os
+import yaml
 
 def launch_setup(context, *args, **kwargs):
     # Read the launch argument value
@@ -25,12 +26,20 @@ def launch_setup(context, *args, **kwargs):
         v = LaunchConfiguration(key).perform(context).strip()
         if v:
             overrides[key] = cast(v)
+    # ONE parameter dict (2026-10-21): params.yaml's values, then the overrides. Passed as
+    # [file, overrides], rclcpp applied the file's NODE-SPECIFIC entry last and it beat the
+    # overrides' wildcard one, so frequency:= never took effect (every stack ran 250 Hz).
+    with open(param_file) as f:
+        base = (yaml.safe_load(f) or {}).get("isaacsim_mocap_emulator", {}).get("ros__parameters", {})
+    params = dict(base)
+    params["body_list"] = bodies
+    params.update(overrides)
     node = Node(
         package="isaacsim_optitrack_ros2_emulator",
         executable="isaacsim_optitrack_ros2_emulator_node",
         name="isaacsim_mocap_emulator",
         output="screen",
-        parameters=[{"body_list": bodies}, param_file, overrides],
+        parameters=[params],
     )
 
     return [node]
