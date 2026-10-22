@@ -120,15 +120,28 @@ public:
         int seed = 0;
         this->get_parameter("noise_seed", seed);
         rng_.seed(static_cast<unsigned>(seed));
+        // BAND-LIMITED VELOCITY NOISE (2026-10-22, the box-pushing contact tune, fsc_PegasusSimulator
+        // archive/box_pushing_contact_stability_tune_20261021): 0 = white per sample (above, the
+        // default and every earlier campaign). > 0 = first-order low-passed at this corner [Hz]
+        // with the SAME stationary std, as an exact-discretization AR(1) per body and axis
+        // (n <- a n + sqrt(1 - a^2) sigma g, a = exp(-2 pi f / frequency)), so the std does not
+        // depend on the rate. The hardware's raw-mocap velocity error sits mostly below ~5 Hz
+        // (4.5 cm/s, the 10-21 bags), which white noise at the same std cannot reproduce.
+        this->declare_parameter<double>("velocity_noise_bw_hz", 0.0);
+        this->get_parameter("velocity_noise_bw_hz", vel_bw_hz_);
+        vel_ar_a_ = (vel_bw_hz_ > 0.0 && freq > 0.0) ? std::exp(-2.0 * M_PI * vel_bw_hz_ / freq) : 0.0;
         if (pos_noise_ > 0.0 || vel_noise_ > 0.0) {
-            RCLCPP_WARN(this->get_logger(), "Mocap NOISE active: position %.4f m, velocity %.4f m/s (1 sigma, per sample, seed %d)",
-                        pos_noise_, vel_noise_, seed);
+            RCLCPP_WARN(this->get_logger(), "Mocap NOISE active: position %.4f m, velocity %.4f m/s (1 sigma, %s, seed %d)",
+                        pos_noise_, vel_noise_,
+                        vel_bw_hz_ > 0.0 ? ("velocity band-limited to " + std::to_string(vel_bw_hz_) + " Hz").c_str()
+                                         : "per sample", seed);
         }
 
         declareFaultParameters();
 
         size_t N = bodies_.size();
         states_.resize(N);
+        vel_ar_.assign(N, {0.0, 0.0, 0.0});
         seen_.assign(N, false);
         last_pub_.resize(N);
         have_last_pub_.assign(N, false);
@@ -193,6 +206,9 @@ private:
     rclcpp::TimerBase::SharedPtr timer_;
     double pos_noise_{0.0};
     double vel_noise_{0.0};
+    double vel_bw_hz_{0.0};                           // 0 = white velocity noise
+    double vel_ar_a_{0.0};                            // its AR(1) pole per sample
+    std::vector<std::array<double, 3>> vel_ar_;       // its state per body
     std::mt19937 rng_{0};
     std::normal_distribution<double> gauss_{0.0, 1.0};
 
@@ -501,7 +517,14 @@ private:
                 mocap_msg.pose.position.y += pos_noise_ * gauss_(rng_);
                 mocap_msg.pose.position.z += pos_noise_ * gauss_(rng_);
             }
-            if (vel_noise_ > 0.0) {
+            if (vel_noise_ > 0.0 && vel_ar_a_ > 0.0) {
+                const double b = std::sqrt(1.0 - vel_ar_a_ * vel_ar_a_) * vel_noise_;
+                auto & n = vel_ar_[i];
+                for (auto & v : n) {v = vel_ar_a_ * v + b * gauss_(rng_);}
+                mocap_msg.twist.linear.x += n[0];
+                mocap_msg.twist.linear.y += n[1];
+                mocap_msg.twist.linear.z += n[2];
+            } else if (vel_noise_ > 0.0) {
                 mocap_msg.twist.linear.x += vel_noise_ * gauss_(rng_);
                 mocap_msg.twist.linear.y += vel_noise_ * gauss_(rng_);
                 mocap_msg.twist.linear.z += vel_noise_ * gauss_(rng_);

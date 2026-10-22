@@ -22,7 +22,7 @@ def launch_setup(context, *args, **kwargs):
     # frequency [Hz], position/velocity noise [m, m/s, 1 sigma], seed.
     overrides = {}
     for key, cast in (("frequency", float), ("position_noise_std", float),
-                      ("velocity_noise_std", float), ("noise_seed", int)):
+                      ("velocity_noise_std", float), ("velocity_noise_bw_hz", float), ("noise_seed", int)):
         v = LaunchConfiguration(key).perform(context).strip()
         if v:
             overrides[key] = cast(v)
@@ -54,6 +54,8 @@ def generate_launch_description():
         DeclareLaunchArgument("frequency", default_value="", description="publish rate override [Hz]"),
         DeclareLaunchArgument("position_noise_std", default_value="", description="Gaussian position noise, 1 sigma [m]"),
         DeclareLaunchArgument("velocity_noise_std", default_value="", description="Gaussian velocity noise, 1 sigma [m/s]"),
+        DeclareLaunchArgument("velocity_noise_bw_hz", default_value="",
+                              description="velocity noise corner [Hz]; 0 / empty = white per sample"),
         DeclareLaunchArgument("noise_seed", default_value="", description="noise seed"),
         OpaqueFunction(function=launch_setup),
     ])
