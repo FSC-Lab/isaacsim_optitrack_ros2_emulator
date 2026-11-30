@@ -93,12 +93,21 @@ public:
             RCLCPP_INFO(this->get_logger(), "Emulating Mocap topics for: %s", u.c_str());
         }
 
-        // Timer to publish at fixed rate
-        timer_ = this->create_wall_timer(
-            std::chrono::duration<double>(1.0 / freq),
-            std::bind(&IsaacsimMocapEmulator::publishMocap, this));
-        
-        RCLCPP_INFO(this->get_logger(), "Emulating Mocap at %.1f Hz", freq);
+        // Timer to publish at fixed rate. use_sim_time:=true (the simulator's SIM_TIME=1): on the node's ROS
+        // clock, i.e. /clock -- freq Hz of SIMULATED time, so the mocap keeps its rate relative to the plant at
+        // any real-time factor instead of re-sending held samples. Otherwise the wall timer, as before.
+        const bool sim_time = this->get_parameter("use_sim_time").as_bool();
+        if (sim_time) {
+            timer_ = rclcpp::create_timer(
+                this, this->get_clock(), rclcpp::Duration::from_seconds(1.0 / freq),
+                std::bind(&IsaacsimMocapEmulator::publishMocap, this));
+        } else {
+            timer_ = this->create_wall_timer(
+                std::chrono::duration<double>(1.0 / freq),
+                std::bind(&IsaacsimMocapEmulator::publishMocap, this));
+        }
+
+        RCLCPP_INFO(this->get_logger(), "Emulating Mocap at %.1f Hz (%s clock)", freq, sim_time ? "simulated" : "wall");
     }
 
 private:
@@ -110,8 +119,27 @@ private:
     std::vector<rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr> twist_body_subs_;
     rclcpp::TimerBase::SharedPtr timer_;
 
+    // Stall watchdog (2026-11-02, log only): ~330 ms gaps in /mocap were found in every clock mode. Each callback
+    // compares the time since the previous one on the wall (steady) clock and on the node clock (/clock under
+    // use_sim_time): both large = this process stalled; only the node clock large = the timer missed while running.
+    rclcpp::Clock steady_{RCL_STEADY_TIME};
+    rclcpp::Time last_steady_{0, 0, RCL_STEADY_TIME};
+    rclcpp::Time last_node_{0, 0, RCL_ROS_TIME};
+    bool have_last_{false};
+
     void publishMocap()
     {
+        const rclcpp::Time now_steady = steady_.now();
+        const rclcpp::Time now_node = this->get_clock()->now();
+        if (have_last_) {
+            const double ds = (now_steady - last_steady_).seconds();
+            const double dn = (now_node - last_node_).seconds();
+            if (ds > 0.05 || dn > 0.05) {
+                RCLCPP_WARN(this->get_logger(), "MOCAP STALL: %.0f ms wall, %.0f ms node clock since the last tick",
+                            1e3 * ds, 1e3 * dn);
+            }
+        }
+        last_steady_ = now_steady; last_node_ = now_node; have_last_ = true;
         for (size_t i = 0; i < bodies_.size(); ++i) {
             fsc_autopilot_ros2_msgs::msg::Mocap mocap_msg;
             mocap_msg.header.stamp = states_[i].pose_inertial.header.stamp;

@@ -11,6 +11,7 @@ def launch_setup(context, *args, **kwargs):
 
     # Split the space-separated list into individual body names
     bodies = [s for s in bodies_str.split() if s]
+    use_sim_time = LaunchConfiguration("use_sim_time").perform(context).lower() == "true"
 
     # Get absolute path to the parameter file
     package_dir = get_package_share_directory('isaacsim_optitrack_ros2_emulator')
@@ -22,7 +23,7 @@ def launch_setup(context, *args, **kwargs):
         executable="isaacsim_optitrack_ros2_emulator_node",
         name="isaacsim_mocap_emulator",
         output="screen",
-        parameters=[{"body_list": bodies}, param_file],
+        parameters=[{"body_list": bodies, "use_sim_time": use_sim_time}, param_file],
     )
 
     return [node]
@@ -33,6 +34,11 @@ def generate_launch_description():
             "bodies",
             default_value="uav_0",
             description="Space-separated list of body names (e.g. 'uav_0 uav_1 uav_2')"
+        ),
+        DeclareLaunchArgument(
+            "use_sim_time",
+            default_value="false",
+            description="true: publish on the simulator's /clock (SIM_TIME=1) instead of the wall clock"
         ),
         OpaqueFunction(function=launch_setup),
     ])
